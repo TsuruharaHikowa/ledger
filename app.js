@@ -38,26 +38,42 @@ const monthLabel = ym => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
 let db;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('ledger', 1);
-    r.onupgradeneeded = () => {
-      r.result.createObjectStore('tx', { keyPath: 'id' });
-      r.result.createObjectStore('meta');
+    const r = indexedDB.open('ledger', 2);
+    r.onupgradeneeded = event => {
+      if (event.oldVersion < 1) {
+        r.result.createObjectStore('tx', { keyPath: 'id' });
+        r.result.createObjectStore('meta');
+      }
+      r.result.createObjectStore('trips', { keyPath: 'id' });
     };
-    r.onsuccess = () => res(r.result);
+    r.onblocked = () => {
+      $('#view').innerHTML = '<div class="empty">请关闭其他正在打开的记账本页面，以便升级本地数据。</div>';
+    };
+    r.onsuccess = () => {
+      r.result.onversionchange = () => r.result.close();
+      res(r.result);
+    };
     r.onerror = () => rej(r.error);
   });
 }
 function run(store, mode, fn) {
   return new Promise((res, rej) => {
-    const t = db.transaction(store, mode);
-    const out = fn(t.objectStore(store));
+    const stores = [].concat(store);
+    const t = db.transaction(stores, mode);
+    let out;
+    try {
+      out = fn(...stores.map(name => t.objectStore(name)));
+    } catch (error) {
+      t.abort();
+      rej(error);
+      return;
+    }
     t.oncomplete = () => res(out && out.result);
     t.onerror = t.onabort = () => rej(t.error);
   });
 }
 const dbAll = () => run('tx', 'readonly', s => s.getAll());
 const dbPut = tx => run('tx', 'readwrite', s => s.put(tx));
-const dbPutMany = list => run('tx', 'readwrite', s => { list.forEach(t => s.put(t)); });
 const dbDel = id => run('tx', 'readwrite', s => s.delete(id));
 const dbClear = () => run('tx', 'readwrite', s => s.clear());
 const metaGet = k => run('meta', 'readonly', s => s.get(k));
@@ -93,7 +109,7 @@ const S = {
   txs: [],
   cats: [],
   cur: 'CNY', // 当前币种：记新账默认用它，统计也按它计算；切换后会保存，不会自动切回
-  sheet: null, // { kind: 'edit' | 'cats' | 'cur', ... }
+  sheet: null, // { kind: 'edit' | 'trip' | 'cats' | 'cur', ... }
 };
 const cat = id => S.cats.find(c => c.id === id) || GONE;
 const glyph = c => esc([...c.name][0] || '?'); // 用分类名的第一个字当图标
@@ -104,16 +120,20 @@ const sumByCur = (list, type) => CUR_KEYS.map(k => [k, sumOf(inCur(list, k), typ
 const curPill = () => `<button class="cur-pill" data-action="open-cur" aria-label="切换币种">${CUR[S.cur].name}<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>`;
 
 /* ---------- 明细页 ---------- */
-function viewHome() {
-  const list = S.txs.filter(t => t.date.startsWith(S.month))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
-  const cur = S.cur, mine = inCur(list);
-  const exp = sumOf(mine, 'expense'), inc = sumOf(mine, 'income');
+function groupDays(list) {
   const days = [];
-  for (const t of list) {
+  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  for (const t of sorted) {
     if (!days.length || days[days.length - 1].date !== t.date) days.push({ date: t.date, items: [] });
     days[days.length - 1].items.push(t);
   }
+  return days;
+}
+function viewHome() {
+  const list = S.txs.filter(t => t.date.startsWith(S.month));
+  const cur = S.cur, mine = inCur(list);
+  const exp = sumOf(mine, 'expense'), inc = sumOf(mine, 'income');
+  const days = groupDays(list);
   const bal = inc - exp;
   // 本月还有其他币种的记录时，在汇总卡片下方单独列出
   const others = list.filter(t => curOf(t) !== cur);
@@ -146,21 +166,21 @@ function periodNav(label, scope) {
     <button data-action="period" data-scope="${scope}" data-d="1" aria-label="下一个">›</button>
   </div>`;
 }
-function dayBlock(day) {
+function dayBlock(day, tripId = null) {
   const d = new Date(day.date + 'T00:00:00');
   const part = (type, word) => {
     const s = sumByCur(day.items, type);
     return s.length ? `${word} ${s.map(([k, v]) => tagMoney(v, k)).join(' · ')}` : '';
   };
   const totals = [part('expense', '支出'), part('income', '收入')].filter(Boolean).join('　');
-  return `<section class="day">
+  return `<section class="day${tripId ? ' trip-day' : ''}">
     <div class="day-head"><span>${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}${day.date === today() ? ' · 今天' : ''}</span><span>${totals}</span></div>
-    <div class="card">${day.items.map(txRow).join('')}</div>
+    <div class="card">${day.items.map(t => txRow(t, tripId)).join('')}</div>
   </section>`;
 }
-function txRow(t) {
-  const c = cat(t.cat);
-  return `<button class="tx" data-action="edit" data-id="${esc(t.id)}">
+function txRow(t, tripId) {
+  const c = tripId ? TRAVEL.cat(t.cat) : cat(t.cat);
+  return `<button class="tx" data-action="edit" data-id="${esc(t.id)}"${tripId ? ` data-trip-id="${esc(tripId)}"` : ''}>
     <span class="ic">${glyph(c)}</span>
     <span class="mid"><div class="name">${esc(c.name)}</div>${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}</span>
     <span class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${tagMoney(t.amount, curOf(t))}</span>
@@ -327,30 +347,31 @@ function viewSettings() {
   <div class="card">
     <button class="item" data-action="open-cats"><span class="t">分类管理<small>添加或删除收支分类</small></span><span class="arrow">›</span></button>
   </div>
-  <div class="group-title">数据备份（共 ${S.txs.length} 笔记录）</div>
+  <div class="group-title">数据备份（共 ${S.txs.length + TRAVEL.expenseCount()} 笔记录）</div>
   <div class="card">
-    <button class="item" data-action="export-json"><span class="t">导出备份<small>保存全部数据为 JSON 文件，可用于恢复</small></span><span class="arrow">›</span></button>
+    <button class="item" data-action="export-json"><span class="t">导出备份<small>将生活账目和旅行账目保存为 JSON 文件</small></span><span class="arrow">›</span></button>
     <button class="item" data-action="import-json"><span class="t">导入备份<small>从 JSON 备份文件恢复，与现有数据合并</small></span><span class="arrow">›</span></button>
-    <button class="item" data-action="export-csv"><span class="t">导出表格<small>导出为 CSV，可用 Excel / Numbers 打开</small></span><span class="arrow">›</span></button>
+    <button class="item" data-action="export-csv"><span class="t">导出生活账目表格<small>导出为 CSV，可用 Excel / Numbers 打开</small></span><span class="arrow">›</span></button>
   </div>
   <div class="group-title">危险操作</div>
   <div class="card">
-    <button class="item danger" data-action="wipe"><span class="t">清空所有记录<small>删除全部账目，无法恢复</small></span></button>
+    <button class="item danger" data-action="wipe"><span class="t">清空生活账目<small>删除本机的生活账目，无法恢复</small></span></button>
   </div>
-  <div class="foot">数据只保存在这台设备上，不会上传到任何服务器。<br>删除主屏幕图标或清除 Safari 网站数据会丢失账目，请定期导出备份。</div>`;
+  <div class="foot">账目保存在本机，可通过 JSON 文件备份和恢复。<br>清除 Safari 网站数据会丢失本机账目。</div>`;
 }
 
 /* ---------- 记一笔 / 编辑 弹层 ---------- */
-function openEdit(tx) {
+function openEdit(tx, trip = null) {
   const type = tx ? tx.type : 'expense';
   S.sheet = {
     kind: 'edit',
+    tripId: trip?.id,
     id: tx ? tx.id : null,
     type,
-    cat: tx ? tx.cat : S.cats.find(c => c.type === type)?.id,
-    cur: tx ? curOf(tx) : S.cur,
+    cat: tx ? tx.cat : trip ? TRAVEL.cats[0].id : S.cats.find(c => c.type === type)?.id,
+    cur: tx ? curOf(tx) : trip?.expenses.length ? curOf(trip.expenses.at(-1)) : S.cur,
     amt: tx ? String(tx.amount / 100) : '',
-    date: tx ? tx.date : (S.month === today().slice(0, 7) ? today() : `${S.month}-01`),
+    date: tx ? tx.date : (trip || S.month === today().slice(0, 7) ? today() : `${S.month}-01`),
     note: tx ? tx.note || '' : '',
     created: tx ? tx.created : null,
   };
@@ -362,18 +383,20 @@ function amtText(a) {
   return Number(i).toLocaleString('zh-CN') + (a.includes('.') ? '.' + (d || '') : '');
 }
 function sheetEdit() {
-  const E = S.sheet, c = cat(E.cat);
+  const E = S.sheet;
+  const cats = E.tripId ? TRAVEL.cats : S.cats.filter(x => x.type === E.type);
+  const c = E.tripId ? TRAVEL.cat(E.cat) : cat(E.cat);
   return `
   <div class="sheet-head">
     <button class="txt" data-action="close-sheet">取消</button>
-    <div class="seg">
+    ${E.tripId ? `<div class="sheet-title">${E.id ? '编辑旅行支出' : '记旅行支出'}</div>` : `<div class="seg">
       <button data-action="edit-type" data-v="expense" class="${E.type === 'expense' ? 'on' : ''}">支出</button>
       <button data-action="edit-type" data-v="income" class="${E.type === 'income' ? 'on' : ''}">收入</button>
-    </div>
+    </div>`}
     ${E.id ? `<button class="txt del" data-action="delete-tx">删除</button>` : `<span class="txt"></span>`}
   </div>
   <div class="cats">
-    ${S.cats.filter(x => x.type === E.type).map(x => `<button class="cat ${x.id === E.cat ? 'on' : ''}" data-action="pick-cat" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}
+    ${cats.map(x => `<button class="cat ${x.id === E.cat ? 'on' : ''}" data-action="pick-cat" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}
   </div>
   <div class="amount-row">
     <span class="left"><span class="who" id="who">${esc(c.name)}</span><span class="cur-wrap ${E.curMenu ? 'open' : ''}">
@@ -415,6 +438,7 @@ async function saveTx() {
   if (!(amount > 0)) return toast('请先输入金额');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(E.date)) return toast('请选择日期');
   const tx = { id: E.id || uid(), type: E.type, cat: E.cat, amount, cur: E.cur, date: E.date, note: E.note.trim(), created: E.created || Date.now() };
+  if (E.tripId) return TRAVEL.saveExpense(E, tx);
   await dbPut(tx);
   // 记新账时换了币种，就把它当作当前币种记住，下一笔继续用
   if (!E.id && E.cur !== S.cur) await setCur(E.cur);
@@ -498,9 +522,11 @@ async function saveFile(name, text, mime) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-function exportJSON() {
-  if (!S.txs.length) return toast('还没有记录可以导出');
-  saveFile(`记账本备份-${today()}.json`, JSON.stringify({ app: 'ledger', version: 1, exported: new Date().toISOString(), cats: S.cats, txs: S.txs }, null, 1), 'application/json');
+async function exportJSON() {
+  const trips = await TRAVEL.read();
+  if (!S.txs.length && !trips.length) return toast('还没有记录可以导出');
+  const data = { app: 'ledger', version: 1, exported: new Date().toISOString(), cats: S.cats, txs: S.txs, trips };
+  saveFile(`记账本备份-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
 }
 function exportCSV() {
   if (!S.txs.length) return toast('还没有记录可以导出');
@@ -516,9 +542,13 @@ async function importJSON(file) {
     t && typeof t.id === 'string' && (t.type === 'expense' || t.type === 'income') &&
     Number.isInteger(t.amount) && t.amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date)) : null;
   if (!txs || data.app !== 'ledger') return toast('文件不是有效的备份');
-  if (!confirm(`备份中有 ${txs.length} 笔记录，导入后会与现有数据合并（相同的记录以备份为准）。继续吗？`)) return;
+  const trips = TRAVEL.readBackup(data.trips);
+  if (!confirm(`备份中有 ${txs.length} 笔生活账目和 ${trips.length} 个旅行行程。导入后会与现有数据合并，相同的记录以备份为准。继续吗？`)) return;
   const clean = txs.map(t => ({ id: t.id, type: t.type, cat: String(t.cat ?? ''), amount: t.amount, cur: curOf(t), date: t.date, note: String(t.note ?? '').slice(0, 40), created: Number(t.created) || Date.now() }));
-  await dbPutMany(clean);
+  await run(['tx', 'trips'], 'readwrite', (txStore, tripStore) => {
+    clean.forEach(t => txStore.put(t));
+    TRAVEL.mergeBackup(tripStore, trips);
+  });
   if (Array.isArray(data.cats)) {
     for (const c of data.cats) {
       if (c && typeof c.id === 'string' && typeof c.name === 'string' && (c.type === 'expense' || c.type === 'income') && !S.cats.some(x => x.id === c.id))
@@ -527,13 +557,14 @@ async function importJSON(file) {
     await metaSet('cats', S.cats);
   }
   S.txs = await dbAll();
+  await TRAVEL.load();
   render();
-  toast(`已导入 ${clean.length} 笔记录`);
+  toast(`已导入 ${clean.length} 笔生活账目、${trips.length} 个行程`);
 }
 async function wipe() {
   if (!S.txs.length) return toast('没有可清空的记录');
-  if (!confirm(`确定清空全部 ${S.txs.length} 笔记录吗？此操作无法恢复，建议先导出备份。`)) return;
-  if (!confirm('再确认一次：真的要删除所有账目吗？')) return;
+  if (!confirm(`确定清空全部 ${S.txs.length} 笔生活账目吗？此操作无法恢复，建议先导出备份。`)) return;
+  if (!confirm('再确认一次：真的要删除所有生活账目吗？')) return;
   await dbClear();
   S.txs = [];
   render();
@@ -542,14 +573,21 @@ async function wipe() {
 
 /* ---------- 渲染 ---------- */
 function render() {
-  $('#view').innerHTML = S.tab === 'home' ? viewHome() : S.tab === 'stats' ? viewStats() : viewSettings();
-  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
+  const views = { home: viewHome, travel: TRAVEL.view, stats: viewStats, settings: viewSettings };
+  $('#view').innerHTML = views[S.tab]();
+  document.querySelectorAll('#nav button').forEach(b => {
+    const active = b.dataset.tab === S.tab;
+    b.classList.toggle('on', active);
+    if (active) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   $('#fab').hidden = S.tab !== 'home';
   if (S.tab === 'stats') drawTrend();
 }
 function renderSheet() {
   const k = S.sheet.kind;
-  $('#sheet').innerHTML = k === 'edit' ? sheetEdit() : k === 'cur' ? sheetCur() : sheetCats();
+  const sheets = { edit: sheetEdit, trip: TRAVEL.sheet, cur: sheetCur, cats: sheetCats };
+  $('#sheet').innerHTML = sheets[k]();
   $('#sheet-root').hidden = false;
   document.documentElement.classList.add('sheet-open');
 }
@@ -580,7 +618,11 @@ const ACTIONS = {
     render();
   },
   add() { openEdit(null); },
-  edit(el) { const t = S.txs.find(x => x.id === el.dataset.id); if (t) openEdit(t); },
+  edit(el) {
+    if (el.dataset.tripId) return TRAVEL.openExpense(el.dataset.tripId, el.dataset.id);
+    const t = S.txs.find(x => x.id === el.dataset.id);
+    if (t) openEdit(t);
+  },
   'close-sheet': closeSheet,
   'edit-type'(el) {
     const E = S.sheet;
@@ -592,7 +634,7 @@ const ACTIONS = {
   'pick-cat'(el) {
     S.sheet.cat = el.dataset.id;
     document.querySelectorAll('.cat').forEach(b => b.classList.toggle('on', b === el));
-    $('#who').textContent = cat(el.dataset.id).name;
+    $('#who').textContent = (S.sheet.tripId ? TRAVEL.cat(el.dataset.id) : cat(el.dataset.id)).name;
   },
   // 点币种按钮打开下拉菜单，再点一次或点菜单外面关闭
   'edit-cur'() { S.sheet.curMenu = !S.sheet.curMenu; renderSheet(); },
@@ -617,6 +659,7 @@ const ACTIONS = {
   'save-tx': saveTx,
   async 'delete-tx'() {
     if (!confirm('删除这笔记录？')) return;
+    if (S.sheet.tripId) return TRAVEL.deleteExpense(S.sheet);
     const id = S.sheet.id;
     await dbDel(id);
     S.txs = S.txs.filter(t => t.id !== id);
@@ -643,6 +686,7 @@ const ACTIONS = {
   'export-csv': exportCSV,
   'import-json'() { $('#import-file').click(); },
   wipe,
+  ...TRAVEL.actions,
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
@@ -667,6 +711,7 @@ addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setT
   try {
     db = await openDB();
     S.txs = await dbAll();
+    await TRAVEL.load();
     S.cats = (await metaGet('cats')) || null;
     if (!S.cats) { S.cats = DEFAULT_CATS.map(c => ({ ...c })); await metaSet('cats', S.cats); }
     const savedCur = await metaGet('cur');
@@ -685,6 +730,7 @@ addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setT
     const hadSW = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !S.sheet) location.reload(); });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      if (hadSW) reg.update().catch(() => {});
       // 从后台切回来时也检查一次更新（主屏幕 App 常常不会真正重启）
       document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
     }).catch(() => {});

@@ -102,6 +102,37 @@ input { font: inherit; color: inherit; }
 
 .empty { text-align: center; color: var(--muted); padding: 64px 20px; font-size: 15px; }
 
+/* 旅行账本 */
+.trip-primary {
+  flex: none; min-height: 44px; padding: 0 12px; border-radius: 10px;
+  background: var(--ink); color: var(--bg); font-size: 14px; font-weight: 600;
+}
+.trip-primary:active { background: var(--ink2); }
+.trip-item .t { min-width: 0; overflow-wrap: anywhere; }
+.trip-row-totals { flex: none; display: grid; gap: 2px; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; }
+.trip-detail-nav { gap: 12px; margin-bottom: 10px; }
+.trip-link { min-height: 44px; font-size: 14px; color: var(--ink2); }
+.trip-hero h1 { font-size: 24px; margin: 0; overflow-wrap: anywhere; }
+.trip-dates { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.trip-metrics { display: flex; align-items: start; justify-content: space-between; gap: 10px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.trip-totals { min-width: 0; }
+.trip-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin-top: 3px; overflow-wrap: anywhere; }
+.trip-amount b { font-size: 23px; font-variant-numeric: tabular-nums; }
+.trip-amount span { color: var(--muted); font-size: 12px; }
+.trip-day .day-head { flex-wrap: wrap; gap: 2px 10px; }
+.trip-day .day-head span:last-child { margin-left: auto; }
+.trip-form { display: flex; flex-direction: column; gap: 10px; }
+.trip-form label { color: var(--ink2); font-size: 13px; }
+.trip-form input {
+  height: 48px; border: 0; border-radius: 12px; background: var(--card); padding: 0 14px;
+  font-size: 16px; -webkit-user-select: text; user-select: text;
+}
+.trip-form input:focus { outline: 1.5px solid var(--ink); }
+.trip-form .btn { height: 50px; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 600; margin-top: 2px; }
+.trip-date-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0; }
+.trip-date-fields > div { display: grid; gap: 6px; }
+.trip-date-fields input { width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; }
+
 /* 底部导航与加号 */
 #nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
