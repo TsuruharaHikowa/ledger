@@ -157,7 +157,7 @@ function viewHome() {
     ${others.length ? `<div class="others"><span class="k">其他币种</span>${otherLine('expense', '支出')}${otherLine('income', '收入')}</div>` : ''}
   </section>
   </div>
-  ${days.length ? days.map(dayBlock).join('') : `<div class="empty">这个月还没有记录<br>点右下角的 + 记一笔</div>`}`;
+  ${days.length ? days.map(day => dayBlock(day)).join('') : `<div class="empty">这个月还没有记录<br>点右下角的 + 记一笔</div>`}`;
 }
 function periodNav(label, scope) {
   return `<div class="period">

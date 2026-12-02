@@ -1,5 +1,5 @@
 // 离线缓存：联网时优先拿最新版本（发布后再打开就能看到改动），断网或网络太慢时才用缓存
-const CACHE = 'ledger-v9';
+const CACHE = 'ledger-v10';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'travel.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
