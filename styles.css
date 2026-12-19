@@ -309,3 +309,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .cur-menu button.on .nm { font-weight: 600; }
 .cur-menu .check { font-weight: 700; }
 .menu-mask { position: absolute; inset: 0; z-index: 2; }
+
+/* 大额消费 */
+.major-hero .v { margin: 4px 0; font-size: clamp(24px, 8vw, 34px); overflow-wrap: anywhere; }
+.major-hero .k:last-child { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.major-hint { font-size: 13px; color: var(--muted); text-align: center; margin: -4px 0 12px; }
+.sheet-head [data-action="edit-type"] { padding-inline: clamp(8px, 3vw, 16px); }
+.tx .name { overflow-wrap: anywhere; }

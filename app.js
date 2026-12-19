@@ -104,6 +104,7 @@ const GONE = { name: '已删除分类' };
 /* ---------- 状态 ---------- */
 const S = {
   tab: 'home',
+  majorYear: today().slice(0, 4),
   month: today().slice(0, 7),
   stats: { mode: 'month', month: today().slice(0, 7), year: today().slice(0, 4), type: 'expense' },
   txs: [],
@@ -129,8 +130,29 @@ function groupDays(list) {
   }
   return days;
 }
+// 大额消费沿用支出分类，单独记账。旧账保留原来的收支类型。
+const livingTxs = () => S.txs.filter(t => t.type !== 'major');
+const categoryType = type => type === 'major' ? 'expense' : type;
+
+function viewMajor() {
+  const list = S.txs.filter(t => t.type === 'major' && t.date.startsWith(S.majorYear));
+  const totals = sumByCur(list, 'major');
+  const days = groupDays(list);
+  return `
+  <div class="pin">
+    <div class="top"><h1>大额消费</h1>${periodNav(S.majorYear + '年', 'major')}</div>
+    <section class="hero major-hero">
+      <div class="k">全年储蓄支出 · ${list.length} 笔</div>
+      ${(totals.length ? totals : [[S.cur, 0]]).map(([k, v]) =>
+        `<div class="v"><small>${CUR[k].sym}</small>${fmt(v, k)}</div>`).join('')}
+      <div class="k">单独记录，不计入生活费支出和结余</div>
+    </section>
+  </div>
+  ${days.length ? days.map(day => dayBlock(day)).join('') :
+    '<div class="empty">这一年还没有大额消费<br>点右下角的 + 记录相机、电脑等开销</div>'}`;
+}
 function viewHome() {
-  const list = S.txs.filter(t => t.date.startsWith(S.month));
+  const list = livingTxs().filter(t => t.date.startsWith(S.month));
   const cur = S.cur, mine = inCur(list);
   const exp = sumOf(mine, 'expense'), inc = sumOf(mine, 'income');
   const days = groupDays(list);
@@ -148,7 +170,7 @@ function viewHome() {
     ${periodNav(monthLabel(S.month), 'home')}
   </div>
   <section class="hero">
-    <div class="k">本月支出</div>
+    <div class="k">本月生活支出</div>
     <div class="v"><small>${CUR[cur].sym}</small>${fmt(exp, cur)}</div>
     <div class="row">
       <div class="cell"><span class="k">收入</span><b>${money(inc, cur)}</b></div>
@@ -172,17 +194,18 @@ function dayBlock(day, tripId = null) {
     const s = sumByCur(day.items, type);
     return s.length ? `${word} ${s.map(([k, v]) => tagMoney(v, k)).join(' · ')}` : '';
   };
-  const totals = [part('expense', '支出'), part('income', '收入')].filter(Boolean).join('　');
+  const totals = [part('expense', '支出'), part('major', '大额'), part('income', '收入')].filter(Boolean).join('　');
   return `<section class="day${tripId ? ' trip-day' : ''}">
     <div class="day-head"><span>${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}${day.date === today() ? ' · 今天' : ''}</span><span>${totals}</span></div>
     <div class="card">${day.items.map(t => txRow(t, tripId)).join('')}</div>
   </section>`;
 }
 function txRow(t, tripId) {
+  const named = t.type === 'major' && t.note;
   const c = tripId ? TRAVEL.cat(t.cat) : cat(t.cat);
   return `<button class="tx" data-action="edit" data-id="${esc(t.id)}"${tripId ? ` data-trip-id="${esc(tripId)}"` : ''}>
     <span class="ic">${glyph(c)}</span>
-    <span class="mid"><div class="name">${esc(c.name)}</div>${t.note ? `<div class="note">${esc(t.note)}</div>` : ''}</span>
+    <span class="mid"><div class="name">${esc(named || c.name)}</div>${t.note ? `<div class="note">${esc(named ? c.name : t.note)}</div>` : ''}</span>
     <span class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${tagMoney(t.amount, curOf(t))}</span>
   </button>`;
 }
@@ -192,7 +215,7 @@ function viewStats() {
   const st = S.stats;
   const key = st.mode === 'month' ? st.month : st.year;
   const cur = S.cur;
-  const list = inCur(S.txs.filter(t => t.date.startsWith(key)));
+  const list = inCur(livingTxs().filter(t => t.date.startsWith(key)));
   const exp = sumOf(list, 'expense'), inc = sumOf(list, 'income'), bal = inc - exp;
   const typed = list.filter(t => t.type === st.type);
   const total = sumOf(typed, st.type);
@@ -207,7 +230,7 @@ function viewStats() {
 
   return `
   <div class="top">
-    <div class="title"><h1>统计</h1>${curPill()}</div>
+    <div class="title"><h1>生活统计</h1>${curPill()}</div>
     ${periodNav(st.mode === 'month' ? monthLabel(st.month) : `${st.year}年`, 'stats')}
   </div>
   <div class="bar-row">
@@ -277,11 +300,11 @@ function trendData() {
     const [y, m] = st.month.split('-').map(Number);
     const n = new Date(y, m, 0).getDate();
     const data = Array.from({ length: n }, (_, i) => ({ label: (i === 0 || (i + 1) % 5 === 0) ? String(i + 1) : '', tip: `${m}月${i + 1}日`, value: 0 }));
-    for (const t of inCur(S.txs)) if (t.type === st.type && t.date.startsWith(st.month)) data[Number(t.date.slice(8)) - 1].value += t.amount;
+    for (const t of inCur(livingTxs())) if (t.type === st.type && t.date.startsWith(st.month)) data[Number(t.date.slice(8)) - 1].value += t.amount;
     return data;
   }
   const data = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, tip: `${st.year}年${i + 1}月`, value: 0 }));
-  for (const t of inCur(S.txs)) if (t.type === st.type && t.date.startsWith(st.year)) data[Number(t.date.slice(5, 7)) - 1].value += t.amount;
+  for (const t of inCur(livingTxs())) if (t.type === st.type && t.date.startsWith(st.year)) data[Number(t.date.slice(5, 7)) - 1].value += t.amount;
   return data;
 }
 function niceMax(yuan) {
@@ -349,29 +372,32 @@ function viewSettings() {
   </div>
   <div class="group-title">数据备份（共 ${S.txs.length + TRAVEL.expenseCount()} 笔记录）</div>
   <div class="card">
-    <button class="item" data-action="export-json"><span class="t">导出备份<small>将生活账目和旅行账目保存为 JSON 文件</small></span><span class="arrow">›</span></button>
+    <button class="item" data-action="export-json"><span class="t">导出备份<small>将生活、大额和旅行账目保存为 JSON 文件</small></span><span class="arrow">›</span></button>
     <button class="item" data-action="import-json"><span class="t">导入备份<small>从 JSON 备份文件恢复，与现有数据合并</small></span><span class="arrow">›</span></button>
-    <button class="item" data-action="export-csv"><span class="t">导出生活账目表格<small>导出为 CSV，可用 Excel / Numbers 打开</small></span><span class="arrow">›</span></button>
+    <button class="item" data-action="export-csv"><span class="t">导出生活及大额账目表格<small>导出为 CSV，可用 Excel / Numbers 打开</small></span><span class="arrow">›</span></button>
   </div>
   <div class="group-title">危险操作</div>
   <div class="card">
-    <button class="item danger" data-action="wipe"><span class="t">清空生活账目<small>删除本机的生活账目，无法恢复</small></span></button>
+    <button class="item danger" data-action="wipe"><span class="t">清空生活账目<small>保留大额和旅行账目。删除本机的生活账目，无法恢复</small></span></button>
   </div>
   <div class="foot">账目保存在本机，可通过 JSON 文件备份和恢复。<br>清除 Safari 网站数据会丢失本机账目。</div>`;
 }
 
 /* ---------- 记一笔 / 编辑 弹层 ---------- */
 function openEdit(tx, trip = null) {
-  const type = tx ? tx.type : 'expense';
+  const major = !trip && S.tab === 'major';
+  const type = tx ? tx.type : major ? 'major' : 'expense';
+  const date = major ? (S.majorYear === today().slice(0, 4) ? today() : `${S.majorYear}-01-01`)
+    : (trip || S.month === today().slice(0, 7) ? today() : `${S.month}-01`);
   S.sheet = {
     kind: 'edit',
     tripId: trip?.id,
     id: tx ? tx.id : null,
     type,
-    cat: tx ? tx.cat : trip ? TRAVEL.cats[0].id : S.cats.find(c => c.type === type)?.id,
+    cat: tx ? tx.cat : trip ? TRAVEL.cats[0].id : (major && S.cats.find(c => c.id === 'shopping')?.id) || S.cats.find(c => c.type === categoryType(type))?.id,
     cur: tx ? curOf(tx) : trip?.expenses.length ? curOf(trip.expenses.at(-1)) : S.cur,
     amt: tx ? String(tx.amount / 100) : '',
-    date: tx ? tx.date : (trip || S.month === today().slice(0, 7) ? today() : `${S.month}-01`),
+    date: tx ? tx.date : date,
     note: tx ? tx.note || '' : '',
     created: tx ? tx.created : null,
   };
@@ -384,17 +410,19 @@ function amtText(a) {
 }
 function sheetEdit() {
   const E = S.sheet;
-  const cats = E.tripId ? TRAVEL.cats : S.cats.filter(x => x.type === E.type);
+  const cats = E.tripId ? TRAVEL.cats : S.cats.filter(x => x.type === categoryType(E.type));
   const c = E.tripId ? TRAVEL.cat(E.cat) : cat(E.cat);
   return `
   <div class="sheet-head">
     <button class="txt" data-action="close-sheet">取消</button>
     ${E.tripId ? `<div class="sheet-title">${E.id ? '编辑旅行支出' : '记旅行支出'}</div>` : `<div class="seg">
       <button data-action="edit-type" data-v="expense" class="${E.type === 'expense' ? 'on' : ''}">支出</button>
+      <button data-action="edit-type" data-v="major" class="${E.type === 'major' ? 'on' : ''}">大额</button>
       <button data-action="edit-type" data-v="income" class="${E.type === 'income' ? 'on' : ''}">收入</button>
     </div>`}
     ${E.id ? `<button class="txt del" data-action="delete-tx">删除</button>` : `<span class="txt"></span>`}
   </div>
+  ${E.type === 'major' ? '<div class="major-hint">用储蓄支付，单独记入「大额」，不计入生活费</div>' : ''}
   <div class="cats">
     ${cats.map(x => `<button class="cat ${x.id === E.cat ? 'on' : ''}" data-action="pick-cat" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}
   </div>
@@ -407,7 +435,7 @@ function sheetEdit() {
   </div>
   <div class="meta-row">
     <input type="date" id="f-date" value="${esc(E.date)}" aria-label="日期">
-    <input type="text" id="f-note" value="${esc(E.note)}" placeholder="备注（可选）" maxlength="40" enterkeyhint="done">
+    <input type="text" id="f-note" value="${esc(E.note)}" placeholder="${E.type === 'major' ? '物品名称，如相机' : '备注（可选）'}" maxlength="40" enterkeyhint="done">
   </div>
   <div class="keys">
     ${['7', '8', '9'].map(k => `<button data-action="key" data-k="${k}">${k}</button>`).join('')}<button class="fn" data-action="key" data-k="del" aria-label="退格">⌫</button>
@@ -444,7 +472,13 @@ async function saveTx() {
   if (!E.id && E.cur !== S.cur) await setCur(E.cur);
   const i = S.txs.findIndex(t => t.id === tx.id);
   if (i >= 0) S.txs[i] = tx; else S.txs.push(tx);
-  S.month = tx.date.slice(0, 7);
+  if (tx.type === 'major') {
+    S.majorYear = tx.date.slice(0, 4);
+    S.tab = 'major';
+  } else {
+    S.month = tx.date.slice(0, 7);
+    S.tab = 'home';
+  }
   closeSheet();
   render();
   toast(E.id ? '已修改' : '已记一笔');
@@ -532,18 +566,18 @@ function exportCSV() {
   if (!S.txs.length) return toast('还没有记录可以导出');
   const q = s => `"${String(s).replace(/"/g, '""')}"`;
   const rows = [...S.txs].sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created)
-    .map(t => [t.date, t.type === 'income' ? '收入' : '支出', q(cat(t.cat).name), (t.amount / 100).toFixed(CUR[curOf(t)].dec), curOf(t), q(t.note || '')].join(','));
+    .map(t => [t.date, t.type === 'income' ? '收入' : t.type === 'major' ? '大额消费' : '支出', q(cat(t.cat).name), (t.amount / 100).toFixed(CUR[curOf(t)].dec), curOf(t), q(t.note || '')].join(','));
   saveFile(`记账本-${today()}.csv`, '﻿日期,类型,分类,金额,币种,备注\n' + rows.join('\n'), 'text/csv');
 }
 async function importJSON(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { return toast('文件不是有效的备份'); }
   const txs = Array.isArray(data?.txs) ? data.txs.filter(t =>
-    t && typeof t.id === 'string' && (t.type === 'expense' || t.type === 'income') &&
+    t && typeof t.id === 'string' && ['expense', 'income', 'major'].includes(t.type) &&
     Number.isInteger(t.amount) && t.amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date)) : null;
   if (!txs || data.app !== 'ledger') return toast('文件不是有效的备份');
   const trips = TRAVEL.readBackup(data.trips);
-  if (!confirm(`备份中有 ${txs.length} 笔生活账目和 ${trips.length} 个旅行行程。导入后会与现有数据合并，相同的记录以备份为准。继续吗？`)) return;
+  if (!confirm(`备份中有 ${txs.length} 笔账目（含大额）和 ${trips.length} 个旅行行程。导入后会与现有数据合并，相同的记录以备份为准。继续吗？`)) return;
   const clean = txs.map(t => ({ id: t.id, type: t.type, cat: String(t.cat ?? ''), amount: t.amount, cur: curOf(t), date: t.date, note: String(t.note ?? '').slice(0, 40), created: Number(t.created) || Date.now() }));
   await run(['tx', 'trips'], 'readwrite', (txStore, tripStore) => {
     clean.forEach(t => txStore.put(t));
@@ -559,21 +593,22 @@ async function importJSON(file) {
   S.txs = await dbAll();
   await TRAVEL.load();
   render();
-  toast(`已导入 ${clean.length} 笔生活账目、${trips.length} 个行程`);
+  toast(`已导入 ${clean.length} 笔账目（含大额）、${trips.length} 个行程`);
 }
 async function wipe() {
-  if (!S.txs.length) return toast('没有可清空的记录');
-  if (!confirm(`确定清空全部 ${S.txs.length} 笔生活账目吗？此操作无法恢复，建议先导出备份。`)) return;
+  const list = livingTxs();
+  if (!list.length) return toast('没有可清空的记录');
+  if (!confirm(`确定清空全部 ${list.length} 笔生活账目吗？此操作无法恢复，建议先导出备份。`)) return;
   if (!confirm('再确认一次：真的要删除所有生活账目吗？')) return;
-  await dbClear();
-  S.txs = [];
+  await run('tx', 'readwrite', store => { list.forEach(t => store.delete(t.id)); });
+  S.txs = await dbAll();
   render();
   toast('已清空');
 }
 
 /* ---------- 渲染 ---------- */
 function render() {
-  const views = { home: viewHome, travel: TRAVEL.view, stats: viewStats, settings: viewSettings };
+  const views = { home: viewHome, major: viewMajor, travel: TRAVEL.view, stats: viewStats, settings: viewSettings };
   $('#view').innerHTML = views[S.tab]();
   document.querySelectorAll('#nav button').forEach(b => {
     const active = b.dataset.tab === S.tab;
@@ -581,7 +616,7 @@ function render() {
     if (active) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
-  $('#fab').hidden = S.tab !== 'home';
+  $('#fab').hidden = S.tab !== 'home' && S.tab !== 'major';
   if (S.tab === 'stats') drawTrend();
 }
 function renderSheet() {
@@ -613,6 +648,7 @@ const ACTIONS = {
   period(el) {
     const d = Number(el.dataset.d), now = today();
     if (el.dataset.scope === 'home') S.month = d ? shiftMonth(S.month, d) : now.slice(0, 7);
+    else if (el.dataset.scope === 'major') S.majorYear = d ? String(Number(S.majorYear) + d) : now.slice(0, 4);
     else if (S.stats.mode === 'month') S.stats.month = d ? shiftMonth(S.stats.month, d) : now.slice(0, 7);
     else S.stats.year = d ? String(Number(S.stats.year) + d) : now.slice(0, 4);
     render();
@@ -627,8 +663,10 @@ const ACTIONS = {
   'edit-type'(el) {
     const E = S.sheet;
     if (E.type === el.dataset.v) return;
-    E.type = el.dataset.v;
-    E.cat = S.cats.find(c => c.type === E.type)?.id;
+    const next = el.dataset.v;
+    if (categoryType(next) !== categoryType(E.type))
+      E.cat = S.cats.find(c => c.type === categoryType(next))?.id;
+    E.type = next;
     renderSheet();
   },
   'pick-cat'(el) {
