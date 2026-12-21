@@ -346,9 +346,20 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 #balance-form { flex: none; }
 #balance-existing { color: var(--accent); font-size: 14px; padding: 10px 4px 0; }
 #balance-form .balance-row { padding: 0 14px; min-height: 44px; font-size: 15px; }
-#balance-form .balance-row + .balance-row { border-top: 1px solid var(--line); }
+.balance-field + .balance-field { border-top: 1px solid var(--line); }
+.balance-calc { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+.balance-calc button {
+  display: none; flex: none; width: 48px; height: 38px; margin: 4px 0 8px;
+  border-radius: 10px; background: var(--fill); color: var(--accent); font-size: 22px;
+}
+.balance-field:focus-within button { display: block; }
+.balance-calc button:active { background: var(--line); }
+.balance-calc output { margin-left: auto; font-size: 14px; color: var(--accent); }
+.balance-calc output:not(:empty) { padding-bottom: 6px; }
+.balance-calc output.invalid { color: var(--danger); }
 #balance-form .balance-day { border-radius: 12px; background: var(--card); }
 #balance-form input {
+  -webkit-user-select: text; user-select: text;
   background: transparent; font-size: 16px; text-align: right; border: 0; padding: 0;
   min-width: 0; height: 44px; width: 56%; appearance: none; -webkit-appearance: none;
 }

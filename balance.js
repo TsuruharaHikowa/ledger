@@ -41,7 +41,14 @@ const BALANCE = (() => {
       const b = withDefaults(item);
       if (!valid(b) || seen.has(b.cur + b.date)) return null;
       seen.add(b.cur + b.date);
-      result.push(Object.fromEntries(['date', 'cur', ...keys].map(k => [k, b[k]])));
+      const clean = Object.fromEntries(['date', 'cur', ...keys].map(k => [k, b[k]]));
+      // 以备份中的金额为准，仅恢复与金额相符的算式。
+      for (const key of keys) {
+        const expr = b.expressions?.[key];
+        if (typeof expr === 'string' && calculate(expr, b.cur).value === b[key])
+          (clean.expressions ??= {})[key] = expr;
+      }
+      result.push(clean);
     }
     return result;
   }
@@ -120,10 +127,17 @@ const BALANCE = (() => {
   function sheet() {
     const { record, cur } = S.sheet;
     const input = key => {
-      const value = record ? (record[key] / 100).toFixed(CUR[cur].dec) : '';
-      return `<label class="balance-row"><span>${fields[key]}</span>
-        <input type="text" inputmode="${CUR[cur].dec ? 'decimal' : 'numeric'}" name="${key}" value="${value}"
-          placeholder="${CUR[cur].dec ? '0.00' : '0'}" autocomplete="off"></label>`;
+      const value = record ? record.expressions?.[key] ?? (record[key] / 100).toFixed(CUR[cur].dec) : '';
+      return `<div class="balance-field">
+        <label class="balance-row"><span>${fields[key]}</span>
+          <input type="text" inputmode="${CUR[cur].dec ? 'decimal' : 'numeric'}" name="${key}" value="${esc(value)}"
+            placeholder="${CUR[cur].dec ? '0.00' : '0'}" autocomplete="off" enterkeyhint="done"></label>
+        <div class="balance-calc">
+          <button type="button" data-action="balance-op" data-op="+" aria-label="加">＋</button>
+          <button type="button" data-action="balance-op" data-op="-" aria-label="减">−</button>
+          <output aria-live="polite"></output>
+        </div>
+      </div>`;
     };
     return `<div class="sheet-head">
       <button class="txt" data-action="close-sheet">取消</button>
@@ -133,7 +147,7 @@ const BALANCE = (() => {
     <form id="balance-form">
       <label class="balance-row balance-day">盘点日期<input type="date" name="date" required value="${record?.date || today()}" ${record ? 'readonly' : ''}></label>
       <button type="button" id="balance-existing" data-action="balance-edit" hidden>当天已有盘点，点此编辑原记录 ›</button>
-      <div class="group-title">可用余额 <output id="balance-available"></output></div>
+      <div class="group-title">可用余额 · 各项均可加减 <output id="balance-available"></output></div>
       <div class="card">${Object.keys(accounts).map(input).join('')}</div>
       <div class="group-title">填写证券账户总资产，含持仓市值和账户资金</div>
       <div class="card">${input('stocks')}</div>
@@ -146,16 +160,41 @@ const BALANCE = (() => {
     </form>`;
   }
 
+  // 每笔先转成分再加减，避免小数运算误差。
+  function calculate(expr, cur) {
+    const parts = expr.replace(/＋/g, '+').replace(/[−－]/g, '-').split(/([+-])/);
+    const decimal = CUR[cur].dec;
+    const pattern = decimal ? /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/ : /^\d+$/;
+    let value = 0;
+    for (let i = 0; i < parts.length; i += 2) {
+      const term = parts[i].trim();
+      if (!term) return { error: '请补全算式' };
+      if (!pattern.test(term)) return { error: decimal ? '每项最多两位小数' : '请填写整数' };
+      const [whole, fraction = ''] = term.split('.');
+      const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+      value += parts[i - 1] === '-' ? -cents : cents;
+      if (!Number.isSafeInteger(cents) || !Number.isSafeInteger(value)) return { error: '金额过大' };
+    }
+    if (value < 0) return { error: '合计不能为负数' };
+    return { value, multiple: parts.length > 1 };
+  }
+
   function parse(form) {
     const { cur } = S.sheet;
     const b = { cur, date: form.elements.date.value };
-    const pattern = CUR[cur].dec ? /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/ : /^\d+$/;
+    let error;
     for (const key of keys) {
-      const value = form.elements[key].value.trim() || '0';
-      if (!pattern.test(value)) return { error: fields[key] + (CUR[cur].dec ? '请填非负金额，最多两位小数' : '请填非负整数') };
-      const [whole, fraction = ''] = value.split('.');
-      b[key] = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+      const input = form.elements[key];
+      const expr = input.value.trim() || '0';
+      const result = calculate(expr, cur);
+      const output = $('output', input.closest('.balance-field'));
+      output.value = result.error || (result.multiple ? '= ' + amount(result.value) : '');
+      output.classList.toggle('invalid', !!result.error);
+      if (result.error) error ||= fields[key] + '：' + result.error;
+      if (result.multiple) (b.expressions ??= {})[key] = expr;
+      b[key] = result.value;
     }
+    if (error) return { error };
     return valid(b) ? { b } : { error: '请检查日期和金额大小' };
   }
 
@@ -171,6 +210,9 @@ const BALANCE = (() => {
   }
   document.addEventListener('input', event => {
     if (event.target.form?.id === 'balance-form') preview(event.target.form);
+  });
+  document.addEventListener('pointerdown', event => {
+    if (event.target.closest('[data-action="balance-op"]')) event.preventDefault();
   });
 
   async function commit(b, remove = false) {
@@ -209,6 +251,15 @@ const BALANCE = (() => {
   });
 
   const actions = {
+    'balance-op'(el) {
+      const input = $('input', el.closest('.balance-field'));
+      input.focus();
+      const start = input.selectionStart, end = input.selectionEnd;
+      if (!start) return;
+      const replace = /[+＋−－-]/.test(input.value[start - 1]);
+      input.setRangeText(el.dataset.op, replace ? start - 1 : start, end, 'end');
+      preview(input.form);
+    },
     'balance-new'() { open(null); },
     'balance-edit'(el) {
       if (el.id === 'balance-existing' && keys.some(k => el.form.elements[k].value.trim()) &&
