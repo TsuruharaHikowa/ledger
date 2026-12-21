@@ -38,13 +38,14 @@ const monthLabel = ym => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
 let db;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('ledger', 2);
+    const r = indexedDB.open('ledger', 3);
     r.onupgradeneeded = event => {
       if (event.oldVersion < 1) {
         r.result.createObjectStore('tx', { keyPath: 'id' });
         r.result.createObjectStore('meta');
       }
-      r.result.createObjectStore('trips', { keyPath: 'id' });
+      if (event.oldVersion < 2) r.result.createObjectStore('trips', { keyPath: 'id' });
+      if (event.oldVersion < 3) r.result.createObjectStore('balances', { keyPath: ['cur', 'date'] });
     };
     r.onblocked = () => {
       $('#view').innerHTML = '<div class="empty">请关闭其他正在打开的记账本页面，以便升级本地数据。</div>';
@@ -110,7 +111,7 @@ const S = {
   txs: [],
   cats: [],
   cur: 'CNY', // 当前币种：记新账默认用它，统计也按它计算；切换后会保存，不会自动切回
-  sheet: null, // { kind: 'edit' | 'trip' | 'cats' | 'cur', ... }
+  sheet: null, // { kind: 'edit' | 'trip' | 'balance' | 'cats' | 'cur', ... }
 };
 const cat = id => S.cats.find(c => c.id === id) || GONE;
 const glyph = c => esc([...c.name][0] || '?'); // 用分类名的第一个字当图标
@@ -370,15 +371,15 @@ function viewSettings() {
   <div class="card">
     <button class="item" data-action="open-cats"><span class="t">分类管理<small>添加或删除收支分类</small></span><span class="arrow">›</span></button>
   </div>
-  <div class="group-title">数据备份（共 ${S.txs.length + TRAVEL.expenseCount()} 笔记录）</div>
+  <div class="group-title">数据备份（${S.txs.length + TRAVEL.expenseCount()} 笔账目 · ${BALANCE.count()} 次盘点）</div>
   <div class="card">
-    <button class="item" data-action="export-json"><span class="t">导出备份<small>将生活、大额和旅行账目保存为 JSON 文件</small></span><span class="arrow">›</span></button>
+    <button class="item" data-action="export-json"><span class="t">导出备份<small>将生活、大额、旅行账目和资产负债表保存为 JSON 文件</small></span><span class="arrow">›</span></button>
     <button class="item" data-action="import-json"><span class="t">导入备份<small>从 JSON 备份文件恢复，与现有数据合并</small></span><span class="arrow">›</span></button>
     <button class="item" data-action="export-csv"><span class="t">导出生活及大额账目表格<small>导出为 CSV，可用 Excel / Numbers 打开</small></span><span class="arrow">›</span></button>
   </div>
   <div class="group-title">危险操作</div>
   <div class="card">
-    <button class="item danger" data-action="wipe"><span class="t">清空生活账目<small>保留大额和旅行账目。删除本机的生活账目，无法恢复</small></span></button>
+    <button class="item danger" data-action="wipe"><span class="t">清空生活账目<small>保留大额、旅行账目和资产负债表。删除本机的生活账目，无法恢复</small></span></button>
   </div>
   <div class="foot">账目保存在本机，可通过 JSON 文件备份和恢复。<br>清除 Safari 网站数据会丢失本机账目。</div>`;
 }
@@ -557,9 +558,9 @@ async function saveFile(name, text, mime) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 async function exportJSON() {
-  const trips = await TRAVEL.read();
-  if (!S.txs.length && !trips.length) return toast('还没有记录可以导出');
-  const data = { app: 'ledger', version: 1, exported: new Date().toISOString(), cats: S.cats, txs: S.txs, trips };
+  const [trips, balances] = await Promise.all([TRAVEL.read(), BALANCE.read()]);
+  if (!S.txs.length && !trips.length && !balances.length) return toast('还没有记录可以导出');
+  const data = { app: 'ledger', version: 1, exported: new Date().toISOString(), cats: S.cats, txs: S.txs, trips, balances };
   saveFile(`记账本备份-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
 }
 function exportCSV() {
@@ -577,11 +578,14 @@ async function importJSON(file) {
     Number.isInteger(t.amount) && t.amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date)) : null;
   if (!txs || data.app !== 'ledger') return toast('文件不是有效的备份');
   const trips = TRAVEL.readBackup(data.trips);
-  if (!confirm(`备份中有 ${txs.length} 笔账目（含大额）和 ${trips.length} 个旅行行程。导入后会与现有数据合并，相同的记录以备份为准。继续吗？`)) return;
+  const balances = BALANCE.readBackup(data.balances);
+  if (!balances) return toast('备份中的资产负债表有误，未导入');
+  if (!confirm(`备份中有 ${txs.length} 笔账目（含大额）、${trips.length} 个行程、${balances.length} 次资产盘点。相同账目和同币种同日的盘点以备份为准。继续吗？`)) return;
   const clean = txs.map(t => ({ id: t.id, type: t.type, cat: String(t.cat ?? ''), amount: t.amount, cur: curOf(t), date: t.date, note: String(t.note ?? '').slice(0, 40), created: Number(t.created) || Date.now() }));
-  await run(['tx', 'trips'], 'readwrite', (txStore, tripStore) => {
+  await run(['tx', 'trips', 'balances'], 'readwrite', (txStore, tripStore, balanceStore) => {
     clean.forEach(t => txStore.put(t));
     TRAVEL.mergeBackup(tripStore, trips);
+    balances.forEach(b => balanceStore.put(b));
   });
   if (Array.isArray(data.cats)) {
     for (const c of data.cats) {
@@ -591,9 +595,9 @@ async function importJSON(file) {
     await metaSet('cats', S.cats);
   }
   S.txs = await dbAll();
-  await TRAVEL.load();
+  await Promise.all([TRAVEL.load(), BALANCE.load()]);
   render();
-  toast(`已导入 ${clean.length} 笔账目（含大额）、${trips.length} 个行程`);
+  toast(`已导入 ${clean.length} 笔账目、${trips.length} 个行程、${balances.length} 次盘点`);
 }
 async function wipe() {
   const list = livingTxs();
@@ -608,7 +612,7 @@ async function wipe() {
 
 /* ---------- 渲染 ---------- */
 function render() {
-  const views = { home: viewHome, major: viewMajor, travel: TRAVEL.view, stats: viewStats, settings: viewSettings };
+  const views = { home: viewHome, major: viewMajor, travel: TRAVEL.view, balance: BALANCE.view, stats: viewStats, settings: viewSettings };
   $('#view').innerHTML = views[S.tab]();
   document.querySelectorAll('#nav button').forEach(b => {
     const active = b.dataset.tab === S.tab;
@@ -621,7 +625,7 @@ function render() {
 }
 function renderSheet() {
   const k = S.sheet.kind;
-  const sheets = { edit: sheetEdit, trip: TRAVEL.sheet, cur: sheetCur, cats: sheetCats };
+  const sheets = { edit: sheetEdit, trip: TRAVEL.sheet, balance: BALANCE.sheet, cur: sheetCur, cats: sheetCats };
   $('#sheet').innerHTML = sheets[k]();
   $('#sheet-root').hidden = false;
   document.documentElement.classList.add('sheet-open');
@@ -725,6 +729,7 @@ const ACTIONS = {
   'import-json'() { $('#import-file').click(); },
   wipe,
   ...TRAVEL.actions,
+  ...BALANCE.actions,
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
@@ -749,7 +754,7 @@ addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setT
   try {
     db = await openDB();
     S.txs = await dbAll();
-    await TRAVEL.load();
+    await Promise.all([TRAVEL.load(), BALANCE.load()]);
     S.cats = (await metaGet('cats')) || null;
     if (!S.cats) { S.cats = DEFAULT_CATS.map(c => ({ ...c })); await metaSet('cats', S.cats); }
     const savedCur = await metaGet('cur');
