@@ -3,11 +3,13 @@
 /* 每个币种每天一张表。盘点只记余额，不生成收支流水。 */
 const BALANCE = (() => {
   const accounts = { bank: '银行卡', wechat: '微信', alipay: '支付宝', cash: '现金' };
-  const fields = { ...accounts, receivable: '当月应收账款', due: '当月应还', future: '未来应还' };
+  const fields = { ...accounts, stocks: '股市', receivable: '当月应收账款', due: '当月应还', future: '未来应还' };
   const keys = Object.keys(fields);
   let records = [];
   let selected = null;
-  const read = () => run('balances', 'readonly', store => store.getAll());
+  // 旧盘点和旧备份没有股市字段。
+  const withDefaults = b => ({ stocks: 0, ...b });
+  const read = async () => (await run('balances', 'readonly', store => store.getAll())).map(withDefaults);
   const count = () => records.length;
   async function load() {
     records = await read();
@@ -16,9 +18,10 @@ const BALANCE = (() => {
 
   function totals(b) {
     const available = Object.keys(accounts).reduce((sum, key) => sum + b[key], 0);
-    const assets = available + b.receivable;
+    const assets = available + b.stocks + b.receivable;
     const debt = b.due + b.future;
-    return { available, assets, debt, net: assets - debt, now: available - b.due, after: assets - b.due };
+    const now = available - b.due;
+    return { available, assets, debt, net: assets - debt, now, after: now + b.receivable };
   }
 
   function valid(b) {
@@ -34,7 +37,8 @@ const BALANCE = (() => {
     if (!Array.isArray(list)) return null;
     const seen = new Set();
     const result = [];
-    for (const b of list) {
+    for (const item of list) {
+      const b = withDefaults(item);
       if (!valid(b) || seen.has(b.cur + b.date)) return null;
       seen.add(b.cur + b.date);
       result.push(Object.fromEntries(['date', 'cur', ...keys].map(k => [k, b[k]])));
@@ -59,7 +63,7 @@ const BALANCE = (() => {
     </div>`;
     if (!b) return top + `<section class="hero balance-intro">
       <h2>盘点手上有多少钱</h2>
-      <p>填入银行卡、微信、支付宝和现金余额，再记下当月应收、当月应还和未来应还。</p>
+      <p>填入银行卡、微信、支付宝、现金和股市账户余额，再记下当月应收、当月应还和未来应还。</p>
       <p>可以随时补记过去某一天，查看还款缺口和每次盘点的变化。</p>
       <button data-action="balance-new">开始第一次盘点 ›</button>
     </section>`;
@@ -82,15 +86,16 @@ const BALANCE = (() => {
           <div class="cell"><span class="k">总负债</span><b>${amount(debt)}</b></div>
         </div>
       </section>
-      <div class="group-title">${month}还款测算 · 仅扣除当月应还</div>
+      <div class="group-title">${month}还款测算 · 仅扣当月应还，不动用股市资金</div>
       <section class="card balance-card">
-        ${repayment('只用现有余额', now)}
+        ${repayment('应收到账前', now)}
         ${repayment('应收全部到账后', after)}
       </section>
       <div class="group-title">流动资产</div>
       <section class="card balance-card">
         ${row('可用余额', available, 'subtotal')}
         ${Object.entries(accounts).map(([key, label]) => row(label, b[key], 'account')).join('')}
+        ${row('股市', b.stocks, 'subtotal')}
         ${row('当月应收账款', b.receivable, 'subtotal')}
       </section>
       <div class="group-title">负债</div>
@@ -128,8 +133,10 @@ const BALANCE = (() => {
     <form id="balance-form">
       <label class="balance-row balance-day">盘点日期<input type="date" name="date" required value="${record?.date || today()}" ${record ? 'readonly' : ''}></label>
       <button type="button" id="balance-existing" data-action="balance-edit" hidden>当天已有盘点，点此编辑原记录 ›</button>
-      <div class="group-title">账户余额 <output id="balance-available"></output></div>
+      <div class="group-title">可用余额 <output id="balance-available"></output></div>
       <div class="card">${Object.keys(accounts).map(input).join('')}</div>
+      <div class="group-title">填写证券账户总资产，含持仓市值和账户资金</div>
+      <div class="card">${input('stocks')}</div>
       <div class="group-title">只填当月尚未到账的款项</div>
       <div class="card">${input('receivable')}</div>
       <div class="group-title">只填未还金额，未来应还从下月算起</div>
