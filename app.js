@@ -144,15 +144,15 @@ function majorSwitch() {
 }
 function viewHome() {
   const list = S.txs.filter(t => t.date.startsWith(S.month));
-  const counted = forTotals(list);
-  const cur = S.cur, mine = inCur(counted);
-  const exp = sumOf(mine, 'expense'), inc = sumOf(mine, 'income');
+  const cur = S.cur, mine = inCur(list);
+  const major = sumOf(mine, 'major');
+  const exp = sumOf(forTotals(mine), 'expense'), inc = sumOf(mine, 'income');
   const days = groupDays(list);
   const bal = inc - exp;
   // 本月还有其他币种的记录时，在汇总卡片下方单独列出
-  const others = counted.filter(t => curOf(t) !== cur);
+  const others = list.filter(t => curOf(t) !== cur);
   const otherLine = (type, word) => {
-    const parts = sumByCur(others, type);
+    const parts = sumByCur(type === 'expense' ? forTotals(others) : others, type);
     return parts.length ? `<div>${word} ${parts.map(([k, v]) => money(v, k)).join(' · ')}</div>` : '';
   };
   return `
@@ -163,12 +163,15 @@ function viewHome() {
   </div>
   <section class="hero">
     <div class="summary-head"><span class="k">${S.includeMajor ? '本月总支出' : '本月生活支出'}</span>${majorSwitch()}</div>
-    <div class="v"><small>${CUR[cur].sym}</small>${fmt(exp, cur)}</div>
+    <div class="monthly-amounts">
+      <div class="v"><small>${CUR[cur].sym}</small>${fmt(exp, cur)}</div>
+      <div class="major-total"><span class="k">大额支出总额</span><b>${money(major, cur)}</b></div>
+    </div>
     <div class="row">
       <div class="cell"><span class="k">收入</span><b>${money(inc, cur)}</b></div>
       <div class="cell"><span class="k">结余</span><b>${bal < 0 ? '-' : ''}${money(Math.abs(bal), cur)}</b></div>
     </div>
-    ${others.length ? `<div class="others"><span class="k">其他币种</span>${otherLine('expense', '支出')}${otherLine('income', '收入')}</div>` : ''}
+    ${others.length ? `<div class="others"><span class="k">其他币种</span>${otherLine('expense', '支出')}${otherLine('income', '收入')}${otherLine('major', '大额支出总额')}</div>` : ''}
   </section>
   </div>
   ${days.length ? days.map(day => dayBlock(day)).join('') : `<div class="empty">这个月还没有记录<br>点右下角的 + 记一笔</div>`}`;

@@ -321,6 +321,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 /* 大额消费 */
 .summary-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink2); }
 .hero .summary-head { margin: -10px 0 -6px; }
+.monthly-amounts { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 14px; overflow-wrap: anywhere; }
+.monthly-amounts .v { margin: 0; }
+.major-total { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+.major-total b { display: block; font-size: 15px; font-weight: 600; }
 .tiles .summary-head { grid-column: 1 / -1; margin: -8px 10px 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .major-switch { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; }
 .major-switch span { display: block; width: 38px; height: 23px; padding: 3px; border-radius: 20px; background: var(--other); }
