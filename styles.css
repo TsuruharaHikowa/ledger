@@ -95,6 +95,14 @@ input { font: inherit; color: inherit; }
   display: grid; place-items: center;
   background: var(--fill); color: var(--ink2); font-size: 15px; font-weight: 600;
 }
+.cat-icon {
+  width: 19px; height: 19px; margin-right: 6px; vertical-align: -4px;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  pointer-events: none;
+}
+.ic .cat-icon { width: 23px; height: 23px; margin: 0; }
+.rank .cat-icon { color: var(--c); }
+.cat-list .cat-icon { margin-right: 10px; }
 .tx .mid { flex: 1; min-width: 0; }
 .tx .name { font-weight: 500; }
 .tx .note { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -240,6 +248,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .sheet-head .txt.strong { color: var(--ink); font-weight: 600; }
 .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; overflow-y: auto; min-height: 44px; padding-bottom: 6px; }
 .cat { height: 40px; border-radius: 10px; background: var(--card); font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+@media (max-width: 350px) {
+  .cat .cat-icon { width: 17px; height: 17px; margin-right: 3px; }
+}
 .cat.on { background: var(--ink); color: var(--bg); font-weight: 600; }
 .amount-row { display: flex; align-items: center; justify-content: space-between; background: var(--card); border-radius: 14px; padding: 10px 14px; margin-top: 6px; }
 .amount-row .who { color: var(--ink2); font-size: 15px; }

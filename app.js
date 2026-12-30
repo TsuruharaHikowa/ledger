@@ -114,7 +114,35 @@ const S = {
   sheet: null, // { kind: 'edit' | 'trip' | 'balance' | 'cats' | 'cur', ... }
 };
 const cat = id => S.cats.find(c => c.id === id) || GONE;
-const glyph = c => esc([...c.name][0] || '?'); // 用分类名的第一个字当图标
+// 仅内置分类使用图标。两条路径分别为主体轮廓和细节。
+const CATEGORY_ICONS = {
+  food: ['M3 11h18c-.5 5-4 8-9 8s-8.5-3-9-8Z', 'M8 20.5h8M7 8c2-2-2-2 0-4m5 4c2-2-2-3 0-6m5 6c2-2-2-2 0-4'],
+  transport: ['M5 16V6q0-3 7-3t7 3v10q0 2-2 2H7q-2 0-2-2Z', 'M5 7h14M5 12h14M8.5 15h.5m6 0h.5M9 18l-3 3m9-3 3 3'],
+  shopping: ['M5 8h14l1.3 11a2 2 0 0 1-2 2H5.7a2 2 0 0 1-2-2Z', 'M9 10V6a3 3 0 0 1 6 0v4'],
+  daily: ['M7 21a2 2 0 0 1-2-2v-5a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v5a2 2 0 0 1-2 2Z', 'M12 8V3M9 3h7l2 2M9 14h6'],
+  housing: ['M4.5 10 12 3l7.5 7v9q0 2-2 2h-11q-2 0-2-2Z', 'M2.5 12 12 3l9.5 9M10 21v-7h4v7'],
+  fun: ['M8 6h8q4 0 5 6l1 5q0 4-4 2l-3-3H9l-3 3q-4 2-4-2l1-5q1-6 5-6Z', 'M6 11h4m-2-2v4m7-1h.2m2-2h.2'],
+  medical: ['M5 6h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2V8q0-2 2-2Z', 'M9 6V3h6v3m-3 4v6m-3-3h6'],
+  study: ['M12 6Q8 3 2.5 5v14q5.5-2 9.5 1 4-3 9.5-1V5Q16 3 12 6Z', 'M12 6v14'],
+  phone: ['M8 2.5h8q2.5 0 2.5 2.5v14q0 2.5-2.5 2.5H8q-2.5 0-2.5-2.5V5Q5.5 2.5 8 2.5Z', 'M10 5h4m-3 13h2'],
+  gift: ['M3 8h18v4H3ZM5 12v9h14v-9Z', 'M12 21V8C2 8 7-3 12 8c5-11 10 0 0 0Z'],
+  other: ['M3 9q0-6 6-6h6q6 0 6 6v6q0 6-6 6H9q-6 0-6-6Z', 'M7.5 12H8m3.75 0h.5M16 12h.5'],
+  salary: ['M3 7v11q0 2 2 2h14q2 0 2-2V9q0-2-2-2Z', 'M3 7q0-2 2-2.4L16 2.5V7m5 4h-4a2.5 2.5 0 0 0 0 5h4'],
+  bonus: ['M6 3h12v5a6 6 0 0 1-12 0Z', 'M6 6H2q0 6 5.5 6M18 6h4q0 6-5.5 6M12 14v4m-4 3h8l-1-3H9Z'],
+  invest: ['M4 16h3v5H4Zm6-4h3v9h-3Zm6-3h3v12h-3Z', 'M3 11l6-6 4 2 7-5m-4 0h4v4'],
+  parttime: ['M3 8q0-2 2-2h14q2 0 2 2v10q0 2-2 2H5q-2 0-2-2Z', 'M9 6V3h6v3M3 11q9 4 18 0m-9 2v2'],
+  redpacket: ['M7 3h10q2 0 2 2v14q0 2-2 2H7q-2 0-2-2V5q0-2 2-2Z', 'M5 7l5 3m4 0 5-3m-5 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0'],
+  other_in: ['M3 9q0-6 6-6h6q6 0 6 6v6q0 6-6 6H9q-6 0-6-6Z', 'M7.5 12h9M12 7.5v9'],
+  stay: ['M3 12h18v6H3ZM6 12V8h4v4m3 0V8h5q3 0 3 4', 'M3 5v15m18-2v2'],
+  tickets: ['M2 5h20v4a3 3 0 0 0 0 6v4H2v-4a3 3 0 0 0 0-6Z', 'M15 5v2m0 4v2m0 4v2'],
+};
+
+function categoryIcon(c) {
+  if (!Object.hasOwn(CATEGORY_ICONS, c.id)) return '';
+  const [body, detail] = CATEGORY_ICONS[c.id];
+  return `<svg class="cat-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-opacity=".12" d="${body}"/><path d="${detail}"/></svg>`;
+}
+const glyph = c => categoryIcon(c) || esc([...c.name][0] || '?');
 const sumOf = (list, type) => list.reduce((a, t) => a + (t.type === type ? t.amount : 0), 0);
 const inCur = (list, cur = S.cur) => list.filter(t => curOf(t) === cur);
 // 按币种分别求和（不同币种不能直接相加），按固定币种顺序返回 [[币种, 金额], ...]
@@ -258,7 +286,7 @@ function viewStats() {
     ${ranks.length ? donut(ranks, total, word) + ranks.map(([id, v], i) => {
       const c = cat(id);
       return `<div class="rank" style="--c:${colorOf(id, i)}">
-        <div class="line1"><span><i class="dot"></i><span class="nm">${esc(c.name)}</span><span class="pct">${(v / total * 100).toFixed(1)}%</span></span><span class="val">${money(v, cur)}</span></div>
+        <div class="line1"><span>${categoryIcon(c) || '<i class="dot"></i>'}<span class="nm">${esc(c.name)}</span><span class="pct">${(v / total * 100).toFixed(1)}%</span></span><span class="val">${money(v, cur)}</span></div>
         <div class="track"><i style="width:${(v / top * 100).toFixed(1)}%"></i></div>
       </div>`;
     }).join('') : `<div class="empty" style="padding:28px 0">这段时间没有${CUR[cur].name}${word}记录</div>`}
@@ -424,7 +452,7 @@ function sheetEdit() {
   </div>
   ${E.type === 'major' ? `<div class="major-hint">大额支出当前${S.includeMajor ? '计入' : '未计入'}统计，可在明细页顶部切换</div>` : ''}
   <div class="cats">
-    ${cats.map(x => `<button class="cat ${x.id === E.cat ? 'on' : ''}" data-action="pick-cat" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}
+    ${cats.map(x => `<button class="cat ${x.id === E.cat ? 'on' : ''}" data-action="pick-cat" data-id="${esc(x.id)}">${categoryIcon(x)}${esc(x.name)}</button>`).join('')}
   </div>
   <div class="amount-row">
     <span class="left"><span class="who" id="who">${esc(c.name)}</span><span class="cur-wrap ${E.curMenu ? 'open' : ''}">
@@ -516,7 +544,7 @@ function sheetCats() {
     <button data-action="add-cat">添加</button>
   </div>
   <div class="card cat-list">
-    ${S.cats.filter(c => c.type === C.type).map(c => `<div class="item"><span class="t">${esc(c.name)}</span><button class="rm" data-action="rm-cat" data-id="${esc(c.id)}">删除</button></div>`).join('')}
+    ${S.cats.filter(c => c.type === C.type).map(c => `<div class="item"><span class="t">${categoryIcon(c)}${esc(c.name)}</span><button class="rm" data-action="rm-cat" data-id="${esc(c.id)}">删除</button></div>`).join('')}
   </div>`;
 }
 async function addCat() {
