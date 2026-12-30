@@ -84,7 +84,8 @@ input { font: inherit; color: inherit; }
 
 /* 明细列表 */
 .day { margin-top: 20px; }
-.day-head { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); padding: 0 4px 6px; }
+.day-head { display: flex; flex-wrap: wrap; gap: 2px 10px; justify-content: space-between; font-size: 13px; color: var(--muted); padding: 0 4px 6px; }
+.day-head span:last-child { margin-left: auto; text-align: right; }
 .card { background: var(--card); border-radius: 16px; overflow: hidden; }
 .tx { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; }
 .tx + .tx { border-top: 1px solid var(--line); }
@@ -119,8 +120,6 @@ input { font: inherit; color: inherit; }
 .trip-amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin-top: 3px; overflow-wrap: anywhere; }
 .trip-amount b { font-size: 23px; font-variant-numeric: tabular-nums; }
 .trip-amount span { color: var(--muted); font-size: 12px; }
-.trip-day .day-head { flex-wrap: wrap; gap: 2px 10px; }
-.trip-day .day-head span:last-child { margin-left: auto; }
 .trip-form { display: flex; flex-direction: column; gap: 10px; }
 .trip-form label { color: var(--ink2); font-size: 13px; }
 .trip-form input {
@@ -291,6 +290,15 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .cur-list .item.on .sym { background: var(--ink); color: var(--bg); }
 .cur-list .check { color: var(--ink); font-weight: 700; }
 
+@media (max-width: 359px) {
+  .top:has(.period) .title { gap: 4px; }
+  .top:has(.period) h1 { font-size: 20px; }
+  .top:has(.period) .cur-pill { font-size: 12px; padding-inline: 6px 3px; }
+  .period .label { font-size: 14px; padding-inline: 2px; }
+  .tile { padding-inline: 6px; }
+  .tile .v { font-size: 13px; }
+}
+
 /* 记一笔里的币种下拉菜单 */
 .cur-wrap { position: relative; display: inline-flex; }
 .cur-wrap.open { z-index: 3; }
@@ -311,8 +319,15 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .menu-mask { position: absolute; inset: 0; z-index: 2; }
 
 /* 大额消费 */
-.major-hero .v { margin: 4px 0; font-size: clamp(24px, 8vw, 34px); overflow-wrap: anywhere; }
-.major-hero .k:last-child { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.summary-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink2); }
+.hero .summary-head { margin: -10px 0 -6px; }
+.tiles .summary-head { grid-column: 1 / -1; margin: -8px 10px 12px; padding-bottom: 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.major-switch { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; }
+.major-switch span { display: block; width: 38px; height: 23px; padding: 3px; border-radius: 20px; background: var(--other); }
+.major-switch span::before { content: ""; display: block; width: 17px; height: 17px; background: white; border-radius: 50%; box-shadow: 0 1px 3px #0002; }
+.major-switch[aria-checked="true"] span { background: var(--accent); }
+.major-switch[aria-checked="true"] span::before { transform: translateX(15px); }
+.major-tag { display: inline-block; vertical-align: 1px; margin-right: 6px; padding: 1px 5px; font-size: 12px; border-radius: 5px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .major-hint { font-size: 13px; color: var(--muted); text-align: center; margin: -4px 0 12px; }
 .sheet-head [data-action="edit-type"] { padding-inline: clamp(8px, 3vw, 16px); }
 .tx .name { overflow-wrap: anywhere; }

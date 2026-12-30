@@ -105,7 +105,7 @@ const GONE = { name: '已删除分类' };
 /* ---------- 状态 ---------- */
 const S = {
   tab: 'home',
-  majorYear: today().slice(0, 4),
+  includeMajor: false,
   month: today().slice(0, 7),
   stats: { mode: 'month', month: today().slice(0, 7), year: today().slice(0, 4), type: 'expense' },
   txs: [],
@@ -131,35 +131,26 @@ function groupDays(list) {
   }
   return days;
 }
-// 大额消费沿用支出分类，单独记账。旧账保留原来的收支类型。
+// 明细、编辑和备份保留原类型，只在汇总时把大额算作支出。
 const livingTxs = () => S.txs.filter(t => t.type !== 'major');
 const categoryType = type => type === 'major' ? 'expense' : type;
-
-function viewMajor() {
-  const list = S.txs.filter(t => t.type === 'major' && t.date.startsWith(S.majorYear));
-  const totals = sumByCur(list, 'major');
-  const days = groupDays(list);
-  return `
-  <div class="pin">
-    <div class="top"><h1>大额消费</h1>${periodNav(S.majorYear + '年', 'major')}</div>
-    <section class="hero major-hero">
-      <div class="k">全年储蓄支出 · ${list.length} 笔</div>
-      ${(totals.length ? totals : [[S.cur, 0]]).map(([k, v]) =>
-        `<div class="v"><small>${CUR[k].sym}</small>${fmt(v, k)}</div>`).join('')}
-      <div class="k">单独记录，不计入生活费支出和结余</div>
-    </section>
-  </div>
-  ${days.length ? days.map(day => dayBlock(day)).join('') :
-    '<div class="empty">这一年还没有大额消费<br>点右下角的 + 记录相机、电脑等开销</div>'}`;
+function forTotals(list) {
+  return S.includeMajor
+    ? list.map(t => t.type === 'major' ? { ...t, type: 'expense' } : t)
+    : list.filter(t => t.type !== 'major');
+}
+function majorSwitch() {
+  return `<button class="major-switch" data-action="toggle-major" role="switch" aria-checked="${S.includeMajor}">计入大额支出<span aria-hidden="true"></span></button>`;
 }
 function viewHome() {
-  const list = livingTxs().filter(t => t.date.startsWith(S.month));
-  const cur = S.cur, mine = inCur(list);
+  const list = S.txs.filter(t => t.date.startsWith(S.month));
+  const counted = forTotals(list);
+  const cur = S.cur, mine = inCur(counted);
   const exp = sumOf(mine, 'expense'), inc = sumOf(mine, 'income');
   const days = groupDays(list);
   const bal = inc - exp;
   // 本月还有其他币种的记录时，在汇总卡片下方单独列出
-  const others = list.filter(t => curOf(t) !== cur);
+  const others = counted.filter(t => curOf(t) !== cur);
   const otherLine = (type, word) => {
     const parts = sumByCur(others, type);
     return parts.length ? `<div>${word} ${parts.map(([k, v]) => money(v, k)).join(' · ')}</div>` : '';
@@ -171,7 +162,7 @@ function viewHome() {
     ${periodNav(monthLabel(S.month), 'home')}
   </div>
   <section class="hero">
-    <div class="k">本月生活支出</div>
+    <div class="summary-head"><span class="k">${S.includeMajor ? '本月总支出' : '本月生活支出'}</span>${majorSwitch()}</div>
     <div class="v"><small>${CUR[cur].sym}</small>${fmt(exp, cur)}</div>
     <div class="row">
       <div class="cell"><span class="k">收入</span><b>${money(inc, cur)}</b></div>
@@ -191,11 +182,12 @@ function periodNav(label, scope) {
 }
 function dayBlock(day, tripId = null) {
   const d = new Date(day.date + 'T00:00:00');
+  const counted = tripId ? day.items : forTotals(day.items);
   const part = (type, word) => {
-    const s = sumByCur(day.items, type);
+    const s = sumByCur(counted, type);
     return s.length ? `${word} ${s.map(([k, v]) => tagMoney(v, k)).join(' · ')}` : '';
   };
-  const totals = [part('expense', '支出'), part('major', '大额'), part('income', '收入')].filter(Boolean).join('　');
+  const totals = [part('expense', '支出'), part('income', '收入')].filter(Boolean).join('　');
   return `<section class="day${tripId ? ' trip-day' : ''}">
     <div class="day-head"><span>${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}${day.date === today() ? ' · 今天' : ''}</span><span>${totals}</span></div>
     <div class="card">${day.items.map(t => txRow(t, tripId)).join('')}</div>
@@ -206,17 +198,21 @@ function txRow(t, tripId) {
   const c = tripId ? TRAVEL.cat(t.cat) : cat(t.cat);
   return `<button class="tx" data-action="edit" data-id="${esc(t.id)}"${tripId ? ` data-trip-id="${esc(tripId)}"` : ''}>
     <span class="ic">${glyph(c)}</span>
-    <span class="mid"><div class="name">${esc(named || c.name)}</div>${t.note ? `<div class="note">${esc(named ? c.name : t.note)}</div>` : ''}</span>
+    <span class="mid"><div class="name">${t.type === 'major' ? '<span class="major-tag">大额</span>' : ''}${esc(named || c.name)}</div>${t.note ? `<div class="note">${esc(named ? c.name : t.note)}</div>` : ''}</span>
     <span class="amt ${t.type}">${t.type === 'income' ? '+' : '-'}${tagMoney(t.amount, curOf(t))}</span>
   </button>`;
 }
 
 /* ---------- 统计页 ---------- */
+function statsPeriod() {
+  const key = S.stats.mode === 'month' ? S.stats.month : S.stats.year;
+  return inCur(S.txs.filter(t => t.date.startsWith(key)));
+}
 function viewStats() {
   const st = S.stats;
-  const key = st.mode === 'month' ? st.month : st.year;
   const cur = S.cur;
-  const list = inCur(livingTxs().filter(t => t.date.startsWith(key)));
+  const period = statsPeriod();
+  const list = forTotals(period);
   const exp = sumOf(list, 'expense'), inc = sumOf(list, 'income'), bal = inc - exp;
   const typed = list.filter(t => t.type === st.type);
   const total = sumOf(typed, st.type);
@@ -231,7 +227,7 @@ function viewStats() {
 
   return `
   <div class="top">
-    <div class="title"><h1>生活统计</h1>${curPill()}</div>
+    <div class="title"><h1>统计</h1>${curPill()}</div>
     ${periodNav(st.mode === 'month' ? monthLabel(st.month) : `${st.year}年`, 'stats')}
   </div>
   <div class="bar-row">
@@ -245,6 +241,7 @@ function viewStats() {
     </div>
   </div>
   <div class="tiles">
+    <div class="summary-head"><span>${st.mode === 'month' ? '本月' : '全年'}大额 ${money(sumOf(period, 'major'), cur)}</span>${majorSwitch()}</div>
     <div class="tile"><div class="k">支出</div><div class="v">${tileNum(exp, cur)}</div></div>
     <div class="tile"><div class="k">收入</div><div class="v">${tileNum(inc, cur)}</div></div>
     <div class="tile"><div class="k">结余</div><div class="v">${bal < 0 ? '-' : ''}${tileNum(Math.abs(bal), cur)}</div></div>
@@ -297,15 +294,16 @@ const tileNum = (c, cur) => c >= 1e8 ? `${(c / 1e6).toFixed(2)}万` : fmt(c, cur
 
 function trendData() {
   const st = S.stats;
+  const typed = forTotals(statsPeriod()).filter(t => t.type === st.type);
   if (st.mode === 'month') {
     const [y, m] = st.month.split('-').map(Number);
     const n = new Date(y, m, 0).getDate();
     const data = Array.from({ length: n }, (_, i) => ({ label: (i === 0 || (i + 1) % 5 === 0) ? String(i + 1) : '', tip: `${m}月${i + 1}日`, value: 0 }));
-    for (const t of inCur(livingTxs())) if (t.type === st.type && t.date.startsWith(st.month)) data[Number(t.date.slice(8)) - 1].value += t.amount;
+    for (const t of typed) data[Number(t.date.slice(8)) - 1].value += t.amount;
     return data;
   }
   const data = Array.from({ length: 12 }, (_, i) => ({ label: `${i + 1}月`, tip: `${st.year}年${i + 1}月`, value: 0 }));
-  for (const t of inCur(livingTxs())) if (t.type === st.type && t.date.startsWith(st.year)) data[Number(t.date.slice(5, 7)) - 1].value += t.amount;
+  for (const t of typed) data[Number(t.date.slice(5, 7)) - 1].value += t.amount;
   return data;
 }
 function niceMax(yuan) {
@@ -386,16 +384,14 @@ function viewSettings() {
 
 /* ---------- 记一笔 / 编辑 弹层 ---------- */
 function openEdit(tx, trip = null) {
-  const major = !trip && S.tab === 'major';
-  const type = tx ? tx.type : major ? 'major' : 'expense';
-  const date = major ? (S.majorYear === today().slice(0, 4) ? today() : `${S.majorYear}-01-01`)
-    : (trip || S.month === today().slice(0, 7) ? today() : `${S.month}-01`);
+  const type = tx ? tx.type : 'expense';
+  const date = trip || S.month === today().slice(0, 7) ? today() : `${S.month}-01`;
   S.sheet = {
     kind: 'edit',
     tripId: trip?.id,
     id: tx ? tx.id : null,
     type,
-    cat: tx ? tx.cat : trip ? TRAVEL.cats[0].id : (major && S.cats.find(c => c.id === 'shopping')?.id) || S.cats.find(c => c.type === categoryType(type))?.id,
+    cat: tx ? tx.cat : trip ? TRAVEL.cats[0].id : S.cats.find(c => c.type === 'expense')?.id,
     cur: tx ? curOf(tx) : trip?.expenses.length ? curOf(trip.expenses.at(-1)) : S.cur,
     amt: tx ? String(tx.amount / 100) : '',
     date: tx ? tx.date : date,
@@ -423,7 +419,7 @@ function sheetEdit() {
     </div>`}
     ${E.id ? `<button class="txt del" data-action="delete-tx">删除</button>` : `<span class="txt"></span>`}
   </div>
-  ${E.type === 'major' ? '<div class="major-hint">用储蓄支付，单独记入「大额」，不计入生活费</div>' : ''}
+  ${E.type === 'major' ? `<div class="major-hint">大额支出当前${S.includeMajor ? '计入' : '未计入'}统计，可在明细页顶部切换</div>` : ''}
   <div class="cats">
     ${cats.map(x => `<button class="cat ${x.id === E.cat ? 'on' : ''}" data-action="pick-cat" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}
   </div>
@@ -473,13 +469,8 @@ async function saveTx() {
   if (!E.id && E.cur !== S.cur) await setCur(E.cur);
   const i = S.txs.findIndex(t => t.id === tx.id);
   if (i >= 0) S.txs[i] = tx; else S.txs.push(tx);
-  if (tx.type === 'major') {
-    S.majorYear = tx.date.slice(0, 4);
-    S.tab = 'major';
-  } else {
-    S.month = tx.date.slice(0, 7);
-    S.tab = 'home';
-  }
+  S.month = tx.date.slice(0, 7);
+  S.tab = 'home';
   closeSheet();
   render();
   toast(E.id ? '已修改' : '已记一笔');
@@ -612,7 +603,7 @@ async function wipe() {
 
 /* ---------- 渲染 ---------- */
 function render() {
-  const views = { home: viewHome, major: viewMajor, travel: TRAVEL.view, balance: BALANCE.view, stats: viewStats, settings: viewSettings };
+  const views = { home: viewHome, travel: TRAVEL.view, balance: BALANCE.view, stats: viewStats, settings: viewSettings };
   $('#view').innerHTML = views[S.tab]();
   document.querySelectorAll('#nav button').forEach(b => {
     const active = b.dataset.tab === S.tab;
@@ -620,7 +611,7 @@ function render() {
     if (active) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
-  $('#fab').hidden = S.tab !== 'home' && S.tab !== 'major';
+  $('#fab').hidden = S.tab !== 'home';
   if (S.tab === 'stats') drawTrend();
 }
 function renderSheet() {
@@ -652,7 +643,6 @@ const ACTIONS = {
   period(el) {
     const d = Number(el.dataset.d), now = today();
     if (el.dataset.scope === 'home') S.month = d ? shiftMonth(S.month, d) : now.slice(0, 7);
-    else if (el.dataset.scope === 'major') S.majorYear = d ? String(Number(S.majorYear) + d) : now.slice(0, 4);
     else if (S.stats.mode === 'month') S.stats.month = d ? shiftMonth(S.stats.month, d) : now.slice(0, 7);
     else S.stats.year = d ? String(Number(S.stats.year) + d) : now.slice(0, 4);
     render();
@@ -707,6 +697,12 @@ const ACTIONS = {
     S.txs = S.txs.filter(t => t.id !== id);
     closeSheet(); render(); toast('已删除');
   },
+  'toggle-major'() {
+    S.includeMajor = !S.includeMajor;
+    render();
+    $('.major-switch').focus({ preventScroll: true });
+    metaSet('includeMajor', S.includeMajor).catch(() => toast('未能保存统计偏好'));
+  },
   'stats-mode'(el) { S.stats.mode = el.dataset.v; render(); },
   'stats-type'(el) { S.stats.type = el.dataset.v; render(); },
   bar(el) { selectBar(Number(el.dataset.i)); },
@@ -759,6 +755,7 @@ addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setT
     if (!S.cats) { S.cats = DEFAULT_CATS.map(c => ({ ...c })); await metaSet('cats', S.cats); }
     const savedCur = await metaGet('cur');
     if (CUR[savedCur]) S.cur = savedCur;
+    S.includeMajor = (await metaGet('includeMajor')) === true;
   } catch (err) {
     $('#view').innerHTML = `<div class="empty"><span class="big">⚠️</span>无法打开本地存储。<br>请确认没有使用无痕浏览模式。</div>`;
     return;
